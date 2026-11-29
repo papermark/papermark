@@ -230,37 +230,48 @@ const postHandler = withTeamApi(
         });
       }
 
-      const [dataroomCount, limits, defaultBrandId] = await Promise.all([
-        prisma.dataroom.count({
-          where: {
-            teamId: teamId,
-          },
-        }),
+      const [limits, defaultBrandId] = await Promise.all([
         getLimits({ teamId, userId }),
         resolveDefaultBrandId(teamId),
       ]);
 
-      if (
-        limits &&
-        limits.datarooms !== null &&
-        dataroomCount >= limits.datarooms
-      ) {
+      const pId = newId("dataroom");
+
+      // The count and the create share one transaction behind a lock on the team row, so two
+      // concurrent requests cannot both count "under the limit" and both create a dataroom.
+      const dataroom = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Team" WHERE "id" = ${teamId} FOR NO KEY UPDATE`;
+
+        const dataroomCount = await tx.dataroom.count({
+          where: {
+            teamId: teamId,
+          },
+        });
+
+        if (
+          limits &&
+          limits.datarooms !== null &&
+          dataroomCount >= limits.datarooms
+        ) {
+          return null;
+        }
+
+        return tx.dataroom.create({
+          data: {
+            name: name,
+            teamId: teamId,
+            pId: pId,
+            brandId: defaultBrandId,
+            ...(internalName && { internalName: internalName.trim() }),
+          },
+        });
+      });
+
+      if (!dataroom) {
         return res
           .status(403)
           .json({ message: "You have reached the limit of datarooms" });
       }
-
-      const pId = newId("dataroom");
-
-      const dataroom = await prisma.dataroom.create({
-        data: {
-          name: name,
-          teamId: teamId,
-          pId: pId,
-          brandId: defaultBrandId,
-          ...(internalName && { internalName: internalName.trim() }),
-        },
-      });
 
       const dataroomWithCount = {
         ...dataroom,
