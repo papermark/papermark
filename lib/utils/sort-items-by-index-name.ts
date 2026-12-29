@@ -7,12 +7,16 @@ export const sortItemsByIndexAndName = <
   items: T[],
 ): T[] => {
   // Sort documents by orderIndex or name considering the numerical part
-  return items.sort((a, b) => {
-    // First, compare by orderIndex if both items have it
-    if (a.orderIndex && b.orderIndex) {
+  return [...items].sort((a, b) => {
+    // First, compare by orderIndex if both items have it (0 is valid)
+    if (a.orderIndex !== null && b.orderIndex !== null) {
       if (a.orderIndex !== b.orderIndex) {
         return a.orderIndex - b.orderIndex;
       }
+    } else if (a.orderIndex !== null) {
+      return -1;
+    } else if (b.orderIndex !== null) {
+      return 1;
     }
 
     // If orderIndex is not available or equal, use name-based sorting
@@ -21,8 +25,11 @@ export const sortItemsByIndexAndName = <
     if (numA !== numB) {
       return numA - numB;
     }
-    // If numerical parts are the same, fall back to lexicographical order
-    return a.document.name.localeCompare(b.document.name);
+
+    // If numerical parts are the same, fall back to numeric-aware order
+    return a.document.name.localeCompare(b.document.name, undefined, {
+      numeric: true,
+    });
   });
 };
 
